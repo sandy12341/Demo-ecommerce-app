@@ -1,0 +1,144 @@
+# Azure DevOps CI/CD Pipeline for Demo E-Commerce App
+# Triggers on pushes to main branch
+# Builds Docker images, pushes to ACR, deploys to Azure Container Apps
+
+trigger:
+  branches:
+    include:
+      - main
+
+variables:
+  azureSubscription: 'AzureServiceConnection'     # Azure Resource Manager service connection name
+  resourceGroup: 'rg-demo-ecommerce'
+  acrName: 'acrdemoecommerce'
+  acrLoginServer: '$(acrName).azurecr.io'
+  containerAppEnv: 'cae-demo-ecommerce'
+  serverAppName: 'ca-ecommerce-server'
+  clientAppName: 'ca-ecommerce-client'
+  imageTagServer: '$(acrLoginServer)/ecommerce-server:$(Build.BuildId)'
+  imageTagClient: '$(acrLoginServer)/ecommerce-client:$(Build.BuildId)'
+
+stages:
+
+# ============================================
+# Stage 1: Build & Push Docker Images to ACR
+# ============================================
+- stage: BuildAndPush
+  displayName: 'Build & Push Images'
+  jobs:
+  - job: BuildImages
+    displayName: 'Build Docker Images'
+    pool:
+      vmImage: 'ubuntu-latest'
+    steps:
+    - task: Docker@2
+      displayName: 'Login to ACR'
+      inputs:
+        command: login
+        containerRegistry: '$(acrName)'
+
+    - task: Docker@2
+      displayName: 'Build & Push Server Image'
+      inputs:
+        command: buildAndPush
+        repository: 'ecommerce-server'
+        dockerfile: 'Dockerfile.server'
+        containerRegistry: '$(acrName)'
+        tags: |
+          $(Build.BuildId)
+          latest
+
+    - task: Docker@2
+      displayName: 'Build & Push Client Image'
+      inputs:
+        command: buildAndPush
+        repository: 'ecommerce-client'
+        dockerfile: 'Dockerfile.client'
+        containerRegistry: '$(acrName)'
+        tags: |
+          $(Build.BuildId)
+          latest
+
+# ============================================
+# Stage 2: Deploy to Staging
+# ============================================
+- stage: DeployStaging
+  displayName: 'Deploy to Staging'
+  dependsOn: BuildAndPush
+  condition: succeeded()
+  jobs:
+  - deployment: DeployStagingJob
+    displayName: 'Deploy Staging Revision'
+    pool:
+      vmImage: 'ubuntu-latest'
+    environment: 'staging'
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - task: AzureCLI@2
+            displayName: 'Deploy Server Container App'
+            inputs:
+              azureSubscription: '$(azureSubscription)'
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                az containerapp update \
+                  --name $(serverAppName) \
+                  --resource-group $(resourceGroup) \
+                  --image $(imageTagServer) \
+                  --revision-suffix build-$(Build.BuildId)
+
+          - task: AzureCLI@2
+            displayName: 'Deploy Client Container App'
+            inputs:
+              azureSubscription: '$(azureSubscription)'
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                az containerapp update \
+                  --name $(clientAppName) \
+                  --resource-group $(resourceGroup) \
+                  --image $(imageTagClient) \
+                  --revision-suffix build-$(Build.BuildId)
+
+# ============================================
+# Stage 3: Deploy to Production (manual approval)
+# ============================================
+- stage: DeployProduction
+  displayName: 'Deploy to Production'
+  dependsOn: DeployStaging
+  condition: succeeded()
+  jobs:
+  - deployment: DeployProductionJob
+    displayName: 'Deploy Production Revision'
+    pool:
+      vmImage: 'ubuntu-latest'
+    environment: 'production'      # Configure manual approval gate on this environment in Azure DevOps
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - task: AzureCLI@2
+            displayName: 'Activate Production Revision - Server'
+            inputs:
+              azureSubscription: '$(azureSubscription)'
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                az containerapp ingress traffic set \
+                  --name $(serverAppName) \
+                  --resource-group $(resourceGroup) \
+                  --revision-weight latest=100
+
+          - task: AzureCLI@2
+            displayName: 'Activate Production Revision - Client'
+            inputs:
+              azureSubscription: '$(azureSubscription)'
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                az containerapp ingress traffic set \
+                  --name $(clientAppName) \
+                  --resource-group $(resourceGroup) \
+                  --revision-weight latest=100
