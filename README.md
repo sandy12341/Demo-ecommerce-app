@@ -2,6 +2,8 @@
 
 A full-stack e-commerce application built with **React 19 (Vite)** and **Node.js 20 (Express)**, backed by **Azure SQL Database** with **Entra ID managed identity** authentication, deployed to **Azure Container Apps**.
 
+[![Deploy to Azure](https://aka.ms/deploytoazurebutton)](https://portal.azure.com/#create/Microsoft.Template/uri/https%3A%2F%2Fraw.githubusercontent.com%2Fsandy12341%2FDemo-ecommerce-app%2Fmaster%2Fazuredeploy.json)
+
 ## Live URLs
 
 | Endpoint | URL |
