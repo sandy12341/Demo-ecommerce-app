@@ -23,8 +23,12 @@ router.get('/', async (_req: Request, res: Response, next: NextFunction) => {
 // GET /api/orders/:id
 router.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const pool = await getPool();
     const orderId = parseInt(req.params.id as string, 10);
+    if (isNaN(orderId) || orderId < 1) {
+      res.status(400).json({ error: 'Invalid order ID' });
+      return;
+    }
+    const pool = await getPool();
 
     const orderResult = await pool
       .request()
@@ -68,9 +72,28 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
     const { CustomerId, Items } = req.body;
     // Items: Array<{ ProductId: number; Quantity: number; UnitPrice: number }>
 
-    if (!Items || !Array.isArray(Items) || Items.length === 0) {
-      res.status(400).json({ error: 'Order must contain at least one item' });
+    // Input validation
+    if (!Number.isInteger(CustomerId) || CustomerId < 1) {
+      res.status(400).json({ error: 'CustomerId must be a positive integer' });
       return;
+    }
+    if (!Items || !Array.isArray(Items) || Items.length === 0 || Items.length > 100) {
+      res.status(400).json({ error: 'Order must contain between 1 and 100 items' });
+      return;
+    }
+    for (const item of Items) {
+      if (!Number.isInteger(item.ProductId) || item.ProductId < 1) {
+        res.status(400).json({ error: 'Each item must have a valid ProductId' });
+        return;
+      }
+      if (!Number.isInteger(item.Quantity) || item.Quantity < 1 || item.Quantity > 10000) {
+        res.status(400).json({ error: 'Each item Quantity must be between 1 and 10000' });
+        return;
+      }
+      if (typeof item.UnitPrice !== 'number' || item.UnitPrice < 0 || item.UnitPrice > 999999.99) {
+        res.status(400).json({ error: 'Each item UnitPrice must be a valid price' });
+        return;
+      }
     }
 
     const pool = await getPool();
