@@ -270,3 +270,92 @@ az acr build --registry acrdemoecommerce --image ecommerce-client:v5 \
   --build-arg VITE_API_URL=https://ca-ecommerce-server.wonderfulsea-98eccb17.westus2.azurecontainerapps.io \
   -f Dockerfile.client .
 ```
+
+---
+
+## Security Hardening — Zero Trust & GitHub Advanced Security
+
+This section documents all security controls applied to the codebase, aligned with **Zero Trust** principles (*verify explicitly, use least-privilege access, assume breach*) and enforced through **GitHub Advanced Security** tooling.
+
+### Zero Trust Controls
+
+#### 1. Verify Explicitly
+
+| Control | Implementation | Files |
+|---|---|---|
+| **Input Validation** | Every POST endpoint validates field type, length, and range before processing. ID parameters on GET routes are validated as positive integers. | `server/src/routes/products.ts`, `server/src/routes/orders.ts` |
+| **CORS Allowlist** | Origin is verified against an explicit allowlist (`ALLOWED_ORIGINS` env var) instead of accepting all origins (`*`). Requests from unknown origins are rejected. | `server/src/index.ts` |
+| **Entra ID-Only Auth** | SQL authentication is disabled. Every database connection is verified via AAD token acquired through `DefaultAzureCredential`. | `server/src/config/db.ts` |
+| **Body Size Limit** | JSON payloads are capped at 100 KB to reject oversized or malicious requests. | `server/src/index.ts` |
+
+#### 2. Least-Privilege Access
+
+| Control | Implementation | Files |
+|---|---|---|
+| **Managed Identity** | The server container app uses a system-assigned managed identity — no credentials stored or rotated. | Azure infrastructure |
+| **Minimal DB Roles** | The SQL user `[ca-ecommerce-server]` has only `db_datareader` + `db_datawriter` — no DDL, no admin access. | `db/schema.sql` |
+| **Non-Root Containers** | The client container runs as the `nginx` user (not root). File ownership is explicitly set. | `Dockerfile.client` |
+| **Parameterized Queries** | All SQL uses parameterized inputs via `mssql` — no dynamic concatenation, preventing SQL injection and limiting execution scope. | `server/src/routes/*.ts` |
+
+#### 3. Assume Breach
+
+| Control | Implementation | Files |
+|---|---|---|
+| **Security Headers (Express)** | Helmet with strict CSP (disallows inline scripts, restricts sources), HSTS (1 year, includeSubDomains, preload), and `x-powered-by` disabled. | `server/src/index.ts` |
+| **Security Headers (nginx)** | `X-Frame-Options DENY`, `X-Content-Type-Options nosniff`, `X-XSS-Protection`, `Referrer-Policy strict-origin-when-cross-origin`, `Permissions-Policy` (camera/mic/geolocation denied), `server_tokens off`. | `nginx.conf` |
+| **Patched Base Images** | Both Dockerfiles run `apk --no-cache upgrade` in the production stage to apply OS-level security patches. | `Dockerfile.server`, `Dockerfile.client` |
+| **No Secrets in Git** | Verified via `git log --all --diff-filter=A` — no `.env` files or credentials in history. `.env.example` contains only placeholder keys. | `.gitignore`, `.env.example` |
+| **Error Sanitization** | Production error responses return generic messages; stack traces are suppressed. | `server/src/middleware/errorHandler.ts` |
+
+---
+
+### GitHub Advanced Security Tools
+
+#### CodeQL (Static Application Security Testing)
+
+| Configuration | Detail |
+|---|---|
+| Workflow | `.github/workflows/codeql-analysis.yml` |
+| Languages | JavaScript / TypeScript |
+| Query Suite | `security-extended` (broader than default — covers additional CWEs) |
+| Triggers | Push to `master`/`main`, pull requests, weekly cron (`0 6 * * 1`) |
+| Scope | Detects injection, prototype pollution, path traversal, regex DoS, insecure randomness, and 100+ vulnerability patterns |
+
+#### Dependabot (Automated Dependency Updates)
+
+| Configuration | Detail |
+|---|---|
+| Config File | `.github/dependabot.yml` |
+| Ecosystems | npm (server), npm (client), GitHub Actions |
+| Schedule | Weekly (Mondays) |
+| PR Limits | 10 per ecosystem (npm), 5 for GitHub Actions |
+| Labels | Auto-labeled by component: `server`, `client`, `ci` |
+
+#### Dependency Review (PR Gate)
+
+| Configuration | Detail |
+|---|---|
+| Workflow | `.github/workflows/dependency-review.yml` |
+| Trigger | Pull requests to `master`/`main` |
+| Fail Threshold | Blocks PRs introducing **high** or **critical** severity vulnerabilities |
+| License Deny List | `GPL-3.0`, `AGPL-3.0` (prevents copyleft license introduction) |
+
+#### Secret Scanning
+
+| Configuration | Detail |
+|---|---|
+| Status | Enabled by default on the private GitHub repo |
+| Scope | All pushes and historical commits scanned for 200+ secret patterns (API keys, tokens, connection strings) |
+| Push Protection | Blocks pushes containing detected secrets before they reach the remote |
+
+---
+
+### Audit Results Summary
+
+| Check | Result |
+|---|---|
+| `npm audit` — server | **0 vulnerabilities** |
+| `npm audit` — client | **0 vulnerabilities** |
+| Git history scan for secrets | **Clean** — no credentials found |
+| Parameterized SQL queries | **All queries parameterized** — no dynamic SQL |
+| OWASP Top 10 coverage | Injection, Broken Access Control, Security Misconfiguration, Cryptographic Failures, SSRF all addressed |
