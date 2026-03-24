@@ -10,7 +10,7 @@ A full-stack e-commerce application built with **React 19 (Vite)** and **Node.js
 |---|---|
 | **Client (React SPA)** | `https://ca-ecommerce-client.wonderfulsea-98eccb17.westus2.azurecontainerapps.io/` |
 | **Server API** | `https://ca-ecommerce-server.wonderfulsea-98eccb17.westus2.azurecontainerapps.io/api/` |
-| **GitHub Repo** | `https://github.com/sandy12341/Demo-ecommerce-app` (private) |
+| **GitHub Repo** | `https://github.com/sandy12341/Demo-ecommerce-app` |
 
 ---
 
